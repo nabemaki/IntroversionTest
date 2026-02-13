@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>内向型傾向診断（5段階×3タイプ）</title>
+  <style>
+    :root { --bg:#0b0c10; --card:#14161d; --text:#e9ecf1; --muted:#aab1bd; --line:#2a2e3a; --accent:#7aa2ff; }
+    body { margin:0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+    header { margin: 10px 0 18px; }
+    h1 { font-size: 22px; margin: 0 0 6px; }
+    p { margin: 6px 0; color: var(--muted); line-height: 1.6; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin: 14px 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+    .row { display:flex; gap: 12px; align-items:flex-start; justify-content:space-between; flex-wrap: wrap; }
+    .badge { font-size: 12px; color: var(--muted); border:1px solid var(--line); padding: 4px 10px; border-radius: 999px; }
+    .q { font-size: 15px; line-height: 1.5; margin: 0 0 12px; }
+    .scale { display:grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 8px; }
+    label.opt { display:block; border:1px solid var(--line); border-radius: 12px; padding: 10px 8px; text-align:center; cursor:pointer; user-select:none; transition: .15s ease; }
+    label.opt:hover { border-color: rgba(122,162,255,.6); }
+    input[type="radio"] { display:none; }
+    input[type="radio"]:checked + span { color: #0b0c10; background: var(--accent); border-radius: 10px; display:block; padding: 10px 8px; margin:-10px -8px; }
+    .opt span { display:block; color: var(--text); }
+    .small { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .actions { display:flex; gap:10px; flex-wrap: wrap; }
+    button { appearance:none; border:1px solid var(--line); background:#0f1118; color:var(--text); padding: 12px 14px; border-radius: 12px; cursor:pointer; font-weight: 600; }
+    button.primary { background: var(--accent); border-color: transparent; color: #0b0c10; }
+    button:disabled { opacity:.4; cursor:not-allowed; }
+    .result { display:none; }
+    .result h2 { margin: 0 0 8px; font-size: 18px; }
+    .score { font-size: 34px; font-weight: 800; letter-spacing: .5px; margin: 4px 0 4px; }
+    .meter { height: 10px; background: #0f1118; border:1px solid var(--line); border-radius: 999px; overflow:hidden; }
+    .meter > div { height:100%; width:0%; background: var(--accent); }
+    .note { border-left: 3px solid rgba(122,162,255,.7); padding-left: 12px; margin-top: 10px; color: var(--muted); }
+    .footer { margin-top: 20px; color: var(--muted); font-size: 12px; }
+    .warn { color: #ffcc66; font-size: 12px; margin-top: 10px; }
+    ul { margin: 0; }
+    li { margin: 6px 0; }
+    @media (max-width: 720px) {
+      .scale { grid-template-columns: 1fr; }
+      input[type="radio"]:checked + span { margin:0; padding: 10px 8px; }
+      label.opt { text-align:left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>内向型傾向診断（5段階 × 3タイプ）</h1>
+      <p>全20問。各質問に「強く同意しない(1)〜強く同意する(5)」で回答してください。全問回答すると診断結果が表示されます。</p>
+      <p class="small">※医療診断ではなく、自己理解のための心理尺度風チェックです（このページ内だけで計算します）。</p>
+    </header>
+
+    <div class="card" id="progressCard">
+      <div class="row">
+        <div class="badge" id="progressBadge">回答：0 / 20</div>
+        <div class="badge">スコア範囲：20〜100</div>
+      </div>
+      <div class="warn" id="warnText" style="display:none;">未回答の質問があります。すべて回答してください。</div>
+    </div>
+
+    <form id="quiz"></form>
+
+    <div class="card">
+      <div class="actions">
+        <button type="button" class="primary" id="btnCalc" disabled>診断する</button>
+        <button type="button" id="btnReset">リセット</button>
+        <button type="button" id="btnCopy" disabled>結果をコピー</button>
+      </div>
+      <div class="footer">※個人情報は送信されません（ブラウザ内で採点）。</div>
+    </div>
+
+    <div class="card result" id="resultCard">
+      <h2>診断結果</h2>
+      <div class="row" style="align-items:center;">
+        <div>
+          <div class="score" id="scoreText">—</div>
+          <div id="levelText" style="font-weight:700; margin-bottom:6px;">—</div>
+        </div>
+        <div style="flex:1; min-width: 220px;">
+          <div class="meter" aria-label="score meter"><div id="meterBar"></div></div>
+          <div class="small" id="meterLabel">—</div>
+        </div>
+      </div>
+      <div class="note" id="messageText"></div>
+      <div class="small" id="detailText" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <script>
+    // ===== 5段階（Likert） =====
+    const LIKERT = [
+      { value: 1, label: "強く同意しない" },
+      { value: 2, label: "同意しない" },
+      { value: 3, label: "どちらともいえない" },
+      { value: 4, label: "同意する" },
+      { value: 5, label: "強く同意する" },
+    ];
+
+    // 逆転項目（R）
+    const reverseIds = new Set([4, 5, 9, 14, 15, 18, 19]);
+
+    // 質問（20問）
+    const questions = [
+      { id: 1,  section: "社会的エネルギー", text: "長時間人と一緒にいると、かなり疲れる。" },
+      { id: 2,  section: "社会的エネルギー", text: "大人数の集まりは刺激が強すぎると感じる。" },
+      { id: 3,  section: "社会的エネルギー", text: "一人で過ごす時間がないと落ち着かない。" },
+      { id: 4,  section: "社会的エネルギー", text: "初対面の人と話すのは楽しい。（R）" },
+      { id: 5,  section: "社会的エネルギー", text: "注目を浴びるのは嫌いではない。（R）" },
+
+      { id: 6,  section: "内省・思考処理", text: "話す前に頭の中でしっかり整理するタイプだ。" },
+      { id: 7,  section: "内省・思考処理", text: "深く考える時間が好きだ。" },
+      { id: 8,  section: "内省・思考処理", text: "表面的な会話より本質的な話が好きだ。" },
+      { id: 9,  section: "内省・思考処理", text: "その場の勢いで発言することが多い。（R）" },
+      { id: 10, section: "内省・思考処理", text: "自分の内面世界は豊かだと感じる。" },
+
+      { id: 11, section: "刺激感受性", text: "騒がしい環境はすぐに消耗する。" },
+      { id: 12, section: "刺激感受性", text: "人の感情に影響を受けやすい。" },
+      { id: 13, section: "刺激感受性", text: "光や音に敏感な方だ。" },
+      { id: 14, section: "刺激感受性", text: "変化の多い環境が好きだ。（R）" },
+      { id: 15, section: "刺激感受性", text: "複数のことを同時に処理するのは得意だ。（R）" },
+
+      { id: 16, section: "回復スタイル", text: "ストレスを感じた時は一人になりたい。" },
+      { id: 17, section: "回復スタイル", text: "問題はまず自分の中で考える。" },
+      { id: 18, section: "回復スタイル", text: "人に相談すると気持ちが軽くなる。（R）" },
+      { id: 19, section: "回復スタイル", text: "休日はできるだけ予定を入れたい。（R）" },
+      { id: 20, section: "回復スタイル", text: "少人数の方が安心できる。" },
+    ];
+
+    // ===== 内向度（5段階）判定 =====
+    const thresholds = [
+      { min: 80, max: 100, label: "強い内向型" },
+      { min: 65, max: 79, label: "内向型傾向あり" },
+      { min: 50, max: 64, label: "バランス型" },
+      { min: 35, max: 49, label: "外向型傾向あり" },
+      { min: 20, max: 34, label: "強い外向型" },
+    ];
+
+    const levelKeyMap = {
+      "強い内向型": "strong_introvert",
+      "内向型傾向あり": "introvert",
+      "バランス型": "balanced",
+      "外向型傾向あり": "extrovert",
+      "強い外向型": "strong_extrovert",
+    };
+
+    // ===== 15パターン結果文（3タイプ×5段階） =====
+    const resultMessages = {
+      "洞察型": {
+        title: "洞察型（哲学者タイプ）",
+        strong_introvert: {
+          lead: "内側で深く掘り、言語化して世界を動かすタイプ。あなたの強みは『理解の深さ』そのもの。",
+          risk: "刺激過多と即断即決を求められる環境だと、能力が“封印”されやすい。",
+          strategy: ["結論→理由→構造→具体例の順で発信すると刺さる", "即レスを捨てて“熟考の時間”を確保する", "学びを体系化してコンテンツ化すると一気に強くなる"],
+          cta: "あなたは『速さ』ではなく『深さ』で勝つ。深さが伝わる設計に変えよう。"
+        },
+        introvert: {
+          lead: "洞察力と現場対応の両方を持つ“ハイブリッド洞察型”。考えるほど精度が上がる。",
+          risk: "外向的に振る舞い続けると、静かに消耗してアウトプットが薄くなる。",
+          strategy: ["人前に出る日は“回復導線”をセットで組む", "発信は台本・骨子を作ってから出す", "情報収集を増やすより“整理”に時間を割く"],
+          cta: "『整理の時間』があなたの生産性。そこを削らないで。"
+        },
+        balanced: {
+          lead: "状況適応できる洞察型。場に合わせつつ、内側ではちゃんと考えている。",
+          risk: "器用さがある分、“浅いタスク”に飲まれやすい。",
+          strategy: ["週に1回は“深掘り日”を固定する", "やることより“やらないこと”を決める", "大事な判断は睡眠後に回す（精度が上がる）"],
+          cta: "あなたは『深掘りの時間』を確保した瞬間、別人級に強くなる。"
+        },
+        extrovert: {
+          lead: "外向寄りの洞察型。人と動きながらも“見抜く力”が働くタイプ。",
+          risk: "交流が多すぎると、考える前に決めて後悔しやすい。",
+          strategy: ["会う前に“問い”を1つ決めて臨む", "判断は“結論だけ先に”出さない", "週に2回は“静寂ブロック”を入れる"],
+          cta: "あなたは“動く洞察”。『止まる時間』が入ると判断が冴える。"
+        },
+        strong_extrovert: {
+          lead: "強い外向性の中に洞察があるタイプ。言葉と場の力で影響を作れる。",
+          risk: "勢いで回しすぎると、洞察が追いつかず本来の強みが埋もれる。",
+          strategy: ["週1で“振り返りメモ”を必ず書く", "重要案件は“寝かせてから”決める", "発信はライブ＋後日まとめ（洞察を可視化）"],
+          cta: "『場を回す力×洞察』で無双できる。後工程（まとめ）を足そう。"
+        },
+      },
+
+      "創造型": {
+        title: "創造型（アーティストタイプ）",
+        strong_introvert: {
+          lead: "回復→創造の循環が命。ひとり時間で“世界を錬成する”タイプ。",
+          risk: "予定が増えるほど創造性が枯れ、自己否定が起きやすい。",
+          strategy: ["制作日と交流日を分ける（同日に混ぜない）", "完成主義より“下書き量産”で回す", "集中環境（音・光・香り）を儀式化する"],
+          cta: "あなたは『回復が仕事』。回復を削ると才能も削れる。"
+        },
+        introvert: {
+          lead: "創造力が安定して出るタイプ。整えれば“継続の天才”になれる。",
+          risk: "予定が連続すると、作る前に疲れて未完が増える。",
+          strategy: ["週の前半に制作、後半に交流など配分を固定", "30分だけ作る“最小制作”を毎日", "作品を見せる相手は少数精鋭にする"],
+          cta: "『制作の型』を作ると、自然に売れる側に回る。"
+        },
+        balanced: {
+          lead: "切り替え型の創造。動けるが、波の管理が鍵。",
+          risk: "“なんでもできる”が故に、制作が後回しになる。",
+          strategy: ["制作を“予定”ではなく“予約”にする", "アイデアは即メモ→週1で整理", "締切を外部に置く（提出先を作る）"],
+          cta: "『作る時間を先に確保』した瞬間に回り始める。"
+        },
+        extrovert: {
+          lead: "交流が創造の燃料になるタイプ。会話でアイデアが出る。",
+          risk: "刺激が多すぎると散漫になり、完成率が落ちる。",
+          strategy: ["交流→制作の“変換ルール”を作る（例：会った翌日は制作）", "アイデアは3つに絞って着手", "発信は“制作過程”を見せると強い"],
+          cta: "刺激を作品に変える『変換の型』を持とう。"
+        },
+        strong_extrovert: {
+          lead: "強い外向性×創造。人を巻き込みながら形にできるプロデューサー型。",
+          risk: "巻き込みが増えるほど“自分の制作時間”が消える。",
+          strategy: ["制作の“聖域時間”をカレンダーで死守", "手放せる作業はテンプレ化/外注化", "完成品のリリースサイクルを決める"],
+          cta: "巻き込み力が武器。だからこそ“自分の手”の時間を守る。"
+        },
+      },
+
+      "防衛型": {
+        title: "防衛型（慎重派タイプ）",
+        strong_introvert: {
+          lead: "刺激に敏感な“高感度タイプ”。守りを固めるほど強くなる。",
+          risk: "無理な社交・騒音・通知・急な変更が続くと、心身が先に尽きやすい。",
+          strategy: ["予定は7割まで（回復バッファ3割）", "通知・SNS・人付き合いの刺激源を減らす", "少人数・固定メンバーで最大パフォーマンス"],
+          cta: "あなたは“弱い”のではなく“高性能”。環境が整うほど才能が出る。"
+        },
+        introvert: {
+          lead: "敏感さと適応力を併せ持つ防衛型。守り方を覚えると安定して伸びる。",
+          risk: "頑張れてしまう分、限界が来た時の反動が大きい。",
+          strategy: ["疲労サイン（睡眠/胃腸/肌）を指標化", "会う予定は連続させない", "大事な日は前後に回復日を置く"],
+          cta: "『先に守る』ほど前に進める。守りは攻めの土台。"
+        },
+        balanced: {
+          lead: "場に合わせられる防衛型。敏感さを隠してしまいやすい。",
+          risk: "“平気なフリ”が続くと、ある日突然ガス欠になる。",
+          strategy: ["断る台詞をテンプレ化しておく", "静かな場所/時間を毎日確保", "刺激の強いタスクは午前、回復は午後に寄せる"],
+          cta: "自分基準を作ろう。あなたの取扱いは“あなたの仕事”。"
+        },
+        extrovert: {
+          lead: "外向寄りの防衛型。人は好きだが、刺激が多いと崩れる“ギャップタイプ”。",
+          risk: "好きで動いたのに疲れる→自己否定、が起きやすい。",
+          strategy: ["交流は“量”より“質”で選ぶ", "イベント後は必ず回復ルーティン", "1日の刺激源（SNS/会議/移動）を減らす"],
+          cta: "好きと消耗は別物。設計で両立できる。"
+        },
+        strong_extrovert: {
+          lead: "強い外向性と高感度が同居。勢いはあるが反動も大きい。",
+          risk: "走り続けると突然ストップ（燃え尽き）しやすい。",
+          strategy: ["週単位で“回復日”を固定（強制）", "刺激の強い予定は上限設定（例：週2まで）", "大事な決断は回復後にする"],
+          cta: "アクセルが強いからこそ、ブレーキ設計が才能になる。"
+        },
+      }
+    };
+
+    // ===== UI要素 =====
+    const quizEl = document.getElementById("quiz");
+    const btnCalc = document.getElementById("btnCalc");
+    const btnReset = document.getElementById("btnReset");
+    const btnCopy = document.getElementById("btnCopy");
+    const progressBadge = document.getElementById("progressBadge");
+    const warnText = document.getElementById("warnText");
+
+    const resultCard = document.getElementById("resultCard");
+    const scoreText = document.getElementById("scoreText");
+    const levelText = document.getElementById("levelText");
+    const messageText = document.getElementById("messageText");
+    const detailText = document.getElementById("detailText");
+    const meterBar = document.getElementById("meterBar");
+    const meterLabel = document.getElementById("meterLabel");
+
+    // ===== ユーティリティ =====
+    function escapeHtml(str){
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+      }[s]));
+    }
+    function reverseScore(v) { return 6 - v; } // 1->5,2->4,3->3,4->2,5->1
+
+    // ===== 質問表示 =====
+    function render() {
+      let currentSection = null;
+
+      questions.forEach(q => {
+        if (q.section !== currentSection) {
+          currentSection = q.section;
+          const sec = document.createElement("div");
+          sec.className = "card";
+          sec.innerHTML = `<div class="row"><div style="font-weight:800;">${escapeHtml(currentSection)}</div><div class="badge">5段階</div></div>`;
+          quizEl.appendChild(sec);
+        }
+
+        const card = document.createElement("div");
+        card.className = "card";
+        const isR = reverseIds.has(q.id);
+
+        card.innerHTML = `
+          <div class="row">
+            <div class="badge">Q${q.id}${isR ? "（逆転）" : ""}</div>
+            <div class="badge">${escapeHtml(q.section)}</div>
+          </div>
+          <p class="q">${escapeHtml(q.text)}</p>
+          <div class="scale" role="radiogroup" aria-label="Q${q.id}">
+            ${LIKERT.map(opt => {
+              const name = `q${q.id}`;
+              const id = `${name}_${opt.value}`;
+              return `
+                <label class="opt" for="${id}">
+                  <input type="radio" id="${id}" name="${name}" value="${opt.value}">
+                  <span>${escapeHtml(opt.label)}<span class="small">${opt.value}</span></span>
+                </label>
+              `;
+            }).join("")}
+          </div>
+        `;
+        quizEl.appendChild(card);
+      });
+
+      quizEl.addEventListener("change", updateProgress);
+      updateProgress();
+    }
+
+    function getAnswers() {
+      const answers = {};
+      for (const q of questions) {
+        const sel = quizEl.querySelector(`input[name="q${q.id}"]:checked`);
+        if (sel) answers[q.id] = Number(sel.value);
+      }
+      return answers;
+    }
+
+    function updateProgress() {
+      const answers = getAnswers();
+      const count = Object.keys(answers).length;
+      progressBadge.textContent = `回答：${count} / ${questions.length}`;
+      const complete = count === questions.length;
+      btnCalc.disabled = !complete;
+      btnCopy.disabled = true;
+      warnText.style.display = "none";
+    }
+
+    // ===== 採点＆判定 =====
+    function calc() {
+      const answers = getAnswers();
+      const missing = questions.filter(q => answers[q.id] == null).map(q => q.id);
+      if (missing.length) {
+        warnText.style.display = "block";
+        warnText.textContent = `未回答があります（Q${missing[0]} など）。すべて回答してください。`;
+        resultCard.style.display = "none";
+        return null;
+      }
+      warnText.style.display = "none";
+
+      // 総合点
+      let total = 0;
+
+      // セクション別
+      const secScores = {};
+      for (const q of questions) {
+        let v = answers[q.id];
+        if (reverseIds.has(q.id)) v = reverseScore(v);
+
+        total += v;
+        secScores[q.section] = (secScores[q.section] || 0) + v;
+      }
+
+      // 5段階判定
+      const level = thresholds.find(t => total >= t.min && total <= t.max) ?? thresholds[2];
+      const levelKey = levelKeyMap[level.label] || "balanced";
+
+      // 内向寄り度（0〜100%換算）
+      const pct = Math.round(((total - 20) / (100 - 20)) * 100);
+
+      // ===== 3タイプ判定（B/C/Dの最大） =====
+      const b = secScores["内省・思考処理"] ?? 0;
+      const c = secScores["刺激感受性"] ?? 0;
+      const d = secScores["回復スタイル"] ?? 0;
+
+      // 強制拾い（防衛型を取りこぼさない）※必要なら調整OK
+      let innerType = "洞察型";
+      if (c >= 20) {
+        innerType = "防衛型";
+      } else {
+        const maxVal = Math.max(b, c, d);
+        // 同点タイブレーク：防衛(C)＞洞察(B)＞創造(D)
+        if (c === maxVal) innerType = "防衛型";
+        else if (b === maxVal) innerType = "洞察型";
+        else innerType = "創造型";
+      }
+
+      return { total, pct, level, levelKey, secScores, innerType };
+    }
+
+    // ===== 結果表示 =====
+    function showResult(res) {
+      if (!res) return;
+
+      const typeBlock = resultMessages[res.innerType];
+      const msg = typeBlock[res.levelKey];
+
+      scoreText.textContent = `${res.total}点`;
+      levelText.textContent = `${res.level.label} ／ 3タイプ：${typeBlock.title}`;
+
+      meterBar.style.width = `${res.pct}%`;
+      meterLabel.textContent = `内向型寄り度（20→100の換算）：${res.pct}%`;
+
+      messageText.innerHTML = `
+        <div style="font-weight:900; margin-bottom:8px;">${typeBlock.title}</div>
+        <div style="margin-bottom:10px;">${escapeHtml(msg.lead)}</div>
+        <div style="margin-bottom:10px;"><strong>注意点：</strong>${escapeHtml(msg.risk)}</div>
+        <div style="font-weight:800; margin-bottom:6px;">活かし方（おすすめ）</div>
+        <ul style="padding-left:18px;">
+          ${msg.strategy.map(t => `<li>${escapeHtml(t)}</li>`).join("")}
+        </ul>
+        <div style="margin-top:10px; font-weight:800;">${escapeHtml(msg.cta)}</div>
+      `;
+
+      const s = res.secScores;
+      detailText.innerHTML = `
+        <strong>参考（セクション別）</strong><br>
+        社会的エネルギー：${s["社会的エネルギー"] ?? "-"} / 25<br>
+        内省・思考処理：${s["内省・思考処理"] ?? "-"} / 25<br>
+        刺激感受性：${s["刺激感受性"] ?? "-"} / 25<br>
+        回復スタイル：${s["回復スタイル"] ?? "-"} / 25
+      `;
+
+      resultCard.style.display = "block";
+      btnCopy.disabled = false;
+      resultCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    // ===== ボタン =====
+    btnCalc.addEventListener("click", () => {
+      const res = calc();
+      showResult(res);
+    });
+
+    btnReset.addEventListener("click", () => {
+      quizEl.reset?.();
+      quizEl.querySelectorAll('input[type="radio"]').forEach(r => r.checked = false);
+      resultCard.style.display = "none";
+      btnCopy.disabled = true;
+      warnText.style.display = "none";
+      updateProgress();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    btnCopy.addEventListener("click", async () => {
+      const res = calc();
+      if (!res) return;
+
+      const typeBlock = resultMessages[res.innerType];
+      const msg = typeBlock[res.levelKey];
+
+      const text =
+`内向型傾向診断（5段階×3タイプ） 結果
+総合スコア：${res.total}点（20〜100）
+内向度：${res.level.label}
+3タイプ：${typeBlock.title}
+メッセージ：${msg.lead}
+注意点：${msg.risk}
+活かし方：${msg.strategy.join("／")}
+ひとこと：${msg.cta}`;
+
+      try {
+        await navigator.clipboard.writeText(text);
+        btnCopy.textContent = "コピーしました";
+        setTimeout(()=> btnCopy.textContent = "結果をコピー", 1200);
+      } catch {
+        alert("コピーに失敗しました。お使いの環境では手動コピーしてください。");
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
